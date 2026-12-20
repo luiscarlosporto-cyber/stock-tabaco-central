@@ -77,6 +77,7 @@ window.cntServidorAbrir = async function () {
     if (CS.pend.length) csAgendar(200);
   } catch (e) { CS.semRede = true; }
   csMostrar();
+  if (window.cnCarregar) cnCarregar();   // códigos novos por confirmar (codigos_novos.js)
 };
 
 /* antes de abrir a câmara: uma pessoa de cada vez; traz as leituras mais recentes */
