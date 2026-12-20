@@ -11,7 +11,7 @@ const CN = {lista: {}, est: null, urls: {}};
 
 function cnLigado() { return !!(typeof sb !== "undefined" && sb && typeof cloudOn === "function" && cloudOn()); }
 window.cnConhecido = function (code) { return !!CN.lista[String(code).trim()]; };
-window.cnNome = function (code) { const r = CN.lista[String(code).trim()]; return r ? "🆕 " + r.descricao + " · por confirmar" : null; };
+window.cnNome = function (code) { const r = CN.lista[String(code).trim()]; return r ? "🆕 " + r.descricao + " · por confirmar (não segue no envio)" : currentRole !== "admin" && cnLigado() ? "Código desconhecido · toque para registar" : null; };
 window.cnPrecisa = function (code) { return cnLigado() && currentRole !== "admin" && !CN.lista[String(code).trim()]; };
 
 window.cnCarregar = async function () {
@@ -41,7 +41,7 @@ function cnReduzir(f) {
   });
 }
 
-window.cnAbrir = function (code) {
+window.cnAbrir = function (code, semContar) {
   code = String(code).trim();
   let ov = document.getElementById("cnModal"); if (ov) ov.remove();
   ov = document.createElement("div"); ov.id = "cnModal";
@@ -78,7 +78,7 @@ window.cnAbrir = function (code) {
       const {data, error} = await sb.rpc("msb_stock_codigo_novo", {p_estacao: est, p_codigo: code, p_descricao: desc.value.trim(), p_unidade: un, p_foto: caminho});
       if (error) throw error;
       CN.lista[code] = data; ov.remove();
-      cntAdd(code);   // agora é conhecido: conta como uma leitura normal
+      if (semContar) { if (typeof renderCount === "function") renderCount(); } else cntAdd(code);   // agora é conhecido: conta como uma leitura normal
       flash(true, "Registado e contado: " + data.descricao);
     } catch (e) { msg.textContent = "✖ " + (e.message || e); sim.textContent = "Gravar e contar"; pronto(); }
   };
@@ -124,3 +124,30 @@ async function cnAdmin() {
     };
   });
 }
+
+/* Nunca enviar artigos desconhecidos (dono, 20/12/2026: «sempre que fazem esse stock tem de ficar garantido que não são enviados artigos
+   desconhecidos»): com um «Código desconhecido» na lista, «Validar e enviar» fica bloqueado (tirar com − ou registar com nome e
+   fotografia); os registados («por confirmar») não seguem na contagem enviada nem na proposta de encomenda: ficam para o administrador. */
+(function () {
+  if (typeof cntGroups !== "function" || typeof cntCSV !== "function") return;
+  const grupos = cntGroups, csv = cntCSV, info = typeof sendInfoTxt === "function" ? sendInfoTxt : null;
+  let filtrar = false;
+  const semProduto = function () { return grupos().unk; };
+  window.cntGroups = function () { const r = grupos(); if (filtrar) r.unk = []; return r; };
+  window.cntCSV = function () {
+    const u = semProduto();
+    if (u.some(function (x) { return !cnConhecido(x.code); })) return null;
+    filtrar = true; try { return csv(); } finally { filtrar = false; }
+  };
+  if (info) window.sendInfoTxt = function () {
+    const u = semProduto(), desc = u.filter(function (x) { return !cnConhecido(x.code); }), pend = u.length - desc.length;
+    if (desc.length) return "⛔ Há " + desc.length + " código(s) desconhecido(s). Não se pode enviar: tire-os com − ou toque neles para registar (nome e fotografia).";
+    return info() + (pend ? " " + pend + " artigo(s) por confirmar ficam de fora: o administrador decide." : "");
+  };
+  // tocar num «Código desconhecido» abre o registo (sem contar outra vez)
+  document.addEventListener("click", function (e) {
+    const nm = e.target.closest && e.target.closest(".cntRow .pname.warn"); if (!nm || currentRole === "admin" || !cnLigado()) return;
+    const b = nm.closest(".cntRow").querySelector("[data-c]"), code = b && b.dataset.c;
+    if (code && !findCode(code) && !cnConhecido(code)) cnAbrir(code, true);
+  });
+})();
