@@ -3,6 +3,7 @@
    - Retomar: qualquer telemóvel da estação vê a contagem a meio e continua-a.
    - Uma pessoa de cada vez: se outra pessoa leu há menos de 10 minutos, o Contar avisa quem está a contar e não abre.
    - Ninguém apaga uma contagem a meio: «Nova contagem» só depois de enviada (msb_stock_contagem_nova recusa no servidor).
+   - Depois de enviada fica fechada (20/12/2026, dono: «Nunca juntar 2 contagens»): a leitura seguinte começa uma contagem nova.
    O servidor soma as mudanças (não substitui a lista), por isso nada se perde. Usa as variáveis do index.html (cntCounts, cntSent, company, sb…). */
 "use strict";
 const CS = {pend: [], a: null, t: null, ocupado: false, gravadoEm: null, semRede: false};
@@ -44,6 +45,7 @@ async function csGravar() {
     if (est === company) {
       CS.pend = resto; CS.a = data; CS.gravadoEm = new Date();
       cntCounts = csAplicar(data.contagem, resto); save(ckey("stc_count"), cntCounts);
+      if (!data.envios && cntSent) { cntSent = null; save(ckey("stc_count_sent"), null); if (typeof showSent === "function") showSent(); }   // o servidor começou uma contagem nova
       renderCount();
       if (resto.length) csAgendar(300);
     }
@@ -88,6 +90,13 @@ window.cntPodeContar = async function () {
       csAviso("Está " + (data.atualizada_nome || "outra pessoa") + " a contar (última leitura há " + (csMin(data) || "menos de 1") + " min). Só conta uma pessoa de cada vez. Pode continuar a contagem quando terminar, ou daqui a " + falta + " min se parar.");
       return false;
     }
+    if (data && data.estado === "enviada" && !CS.pend.length) {   // dono, 20/12/2026: «Nunca juntar 2 contagens»
+      const nv = await sb.rpc("msb_stock_contagem_nova", {p_estacao: company}); if (nv.error) throw nv.error;
+      CS.a = null; cntCounts = {}; save(ckey("stc_count"), cntCounts); cntSent = null; save(ckey("stc_count_sent"), null);
+      if (typeof showSent === "function") showSent(); renderCount(); csMostrar();
+      csAviso("A contagem " + (data.enviada_em ? "de " + csDia(data.enviada_em) + " " : "") + "já foi enviada. Começou uma contagem nova.");
+      return true;
+    }
     if (data) { CS.a = data; cntCounts = csAplicar(data.contagem, CS.pend); save(ckey("stc_count"), cntCounts); renderCount(); }
   } catch (e) { /* sem rede: deixa contar */ }
   csMostrar();
@@ -120,7 +129,7 @@ function csMostrar() {
   const a = CS.a, n = Object.keys(cntCounts).length, h = [];
   if (a && a.leituras > 0) {
     h.push((a.estado === "enviada" ? "✓ <b>Contagem enviada</b>" : "↺ <b>Contagem a meio</b>") + " · começada por " + esc(a.iniciada_nome || "—") + " " + csDia(a.iniciada_em) + " · " + a.leituras + " leituras");
-    h.push("Última leitura " + (csMin(a) < 1 ? "agora mesmo" : "há " + csMin(a) + " min") + (a.atualizada_nome ? " (" + esc(a.atualizada_nome) + ")" : "") + (a.estado === "enviada" ? ". Ainda pode corrigir e enviar outra vez." : "."));
+    h.push("Última leitura " + (csMin(a) < 1 ? "agora mesmo" : "há " + csMin(a) + " min") + (a.atualizada_nome ? " (" + esc(a.atualizada_nome) + ")" : "") + (a.estado === "enviada" ? ". A próxima leitura começa uma contagem nova." : "."));
   }
   const st = CS.pend.length ? (CS.semRede || !csLigado() ? "⏳ " + CS.pend.length + " mudança(s) por gravar: sobem sozinhas quando houver rede." : "⏳ A gravar…") : CS.gravadoEm ? "✓ Gravado às " + csHora(CS.gravadoEm) : "";
   el.innerHTML = h.map(x => "<div>" + x + "</div>").join("") + (st ? "<div class='csSt" + (CS.pend.length && CS.semRede ? " espera" : "") + "'>" + st + "</div>" : "");
